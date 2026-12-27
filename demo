@@ -1,0 +1,27 @@
+local Blade = loadstring(game:HttpGet("RAW_URL"))()
+
+local Window = Blade:CreateWindow({
+    Title = "Blade", Profile = "Default",
+    ToggleKey = Enum.KeyCode.RightShift, Backdrop = true,
+})
+
+local Combat = Window:CreateTab({ Title = "Combat", Icon = "Combat" })
+local KillAura = Combat:CreateSubTab({ Title = "KillAura" })
+local Rotation = KillAura:CreateSection({ Title = "Rotation settings", Side = "Left" })
+local Target = KillAura:CreateSection({ Title = "Target settings", Side = "Right" })
+
+Rotation:CreateToggle({ Name = "Look", Flag = "look", Default = true, Key = Enum.KeyCode.L })
+Rotation:CreateDropdown({ Name = "Aimbot", Flag = "aimbot", Items = {"Head","Chest","Body","Neck","Legs"}, Multi = true, Default = {"Head","Body"} })
+Rotation:CreateRange({ Name = "Distance", Flag = "distance", Min = 2, Max = 5, Step = .1, Default = {3, 4.5} })
+
+Target:CreateDropdown({ Name = "Priority", Flag = "priority", Items = {"Equip","Nearest","Health"} })
+Target:CreateSlider({ Name = "Field of view", Flag = "fov", Min = 0, Max = 360, Default = 180, Suffix = "°" })
+
+local Theme = Window:CreateTab({ Title = "Theme", Icon = "Theme" })
+local Colors = Theme:CreateSection({ Title = "Palette", Side = "Left" })
+Colors:CreateColorPicker({ Name = "Accent", Default = "7765FF", Callback = function(rgb)
+    Window:SetTheme({ Accent = rgb, Soft = rgb:Lerp(Color3.new(1,1,1), .35) })
+end })
+
+KillAura:Select()
+Window:Notify("Blade loaded", 3)
