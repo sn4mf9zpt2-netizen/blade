@@ -1,5 +1,5 @@
 --[[
-    Sands Hub UI 2.2 | executor edition
+    Sands Hub UI 2.2.1 | executor edition
     Single file Luau UI library. No dependencies.
 
     local Sands = loadstring(game:HttpGet("RAW_URL"))()
@@ -28,7 +28,7 @@ local white, black = Color3.new(1, 1, 1), Color3.new()
 local center, right = Enum.TextXAlignment.Center, Enum.TextXAlignment.Right
 local FontWeight = Enum.FontWeight
 
-local Sands = { Version = "2.2.0", Flags = {}, Windows = {}, Configs = {} }
+local Sands = { Version = "2.2.1", Flags = {}, Windows = {}, Configs = {} }
 Sands.Executor = (function()
     local ok, name = pcall(function()
         if type(identifyexecutor) == "function" then return identifyexecutor() end
@@ -366,6 +366,38 @@ function Sands:CreateWindow(opts)
         line.Rotation = 45 line.Size = U(5, 1)
     end
 
+    local function reveal()
+        curtain.BackgroundTransparency = .09
+        animate(curtain, { BackgroundTransparency = 1 }, .24)
+    end
+    local function close()
+        capture = nil
+        if popup then
+            local old = popup popup = nil
+            if old.original then old.original.ZIndex = old.z end
+            if old.page and old.page.Body and old.page.Body.Parent then old.page.Body.ScrollingEnabled = true end
+            clean(old.layer)
+        end
+    end
+    local function pop(x, y, w, h, kind, original)
+        close()
+        local layer = rect(host, 0, 0, hostSize.X, hostSize.Y) layer.ZIndex = 10
+        local shade = button(layer, 0, 0, hostSize.X, hostSize.Y, black, 16) shade.BackgroundTransparency = 1
+        animate(shade, { BackgroundTransparency = .47 }, .13)
+        local box = button(layer, math.clamp(x, 7, hostSize.X - w - 7), math.clamp(y, 8, hostSize.Y - h - 8), w, h, "Raised", 9) box.ZIndex = 2
+        local target = box.Position box.Position = target + U(0, 5)
+        animate(box, { Position = target }, .19)
+        popup = { layer = layer, kind = kind, original = original, z = original and original.ZIndex, page = current }
+        if original then original.ZIndex = 11 end
+        if current and current.Body then current.Body.ScrollingEnabled = false end
+        on(shade.Activated, close)
+        return box
+    end
+    local function relative(obj)
+        local p = (obj.AbsolutePosition - host.AbsolutePosition) / scale.Scale
+        return p.X, p.Y
+    end
+
     local function layout()
         local W, H = hostSize.X, hostSize.Y
         host.Size = U(W, H)
@@ -433,7 +465,6 @@ function Sands:CreateWindow(opts)
     end
     on(stage:GetPropertyChangedSignal("AbsoluteSize"), fit) fit()
 
-    pointerBar = nil
     local function pointer(obj, fn)
         on(obj.InputBegan, function(input)
             local touch = input.UserInputType == Enum.UserInputType.Touch
@@ -698,6 +729,7 @@ function Sands:CreateWindow(opts)
             safe(callback, rgb, alpha, ctrl)
         end)
         local chip = button(row, x, 13, 13, 13, white, 3)
+        c.Chip = chip
         c._draw = function(v)
             local rgb, alpha = rgba(v)
             chip.BackgroundColor3 = rgb chip.BackgroundTransparency = 1 - alpha * .88 - .12
@@ -1344,7 +1376,7 @@ function Sands.Configs:List()
     local ok, files = pcall(listfiles, CONFIG_DIR)
     if not ok or type(files) ~= "table" then return out end
     for _, path in ipairs(files) do
-        local name = tostring(path):match("([/\\]+)%.json$")
+        local name = tostring(path):match("([^/\\]+)%.json$")
         if name then table.insert(out, name) end
     end
     table.sort(out)
@@ -1357,4 +1389,5 @@ end
 
 local genv = (type(getgenv) == "function" and getgenv()) or _G
 if genv.Sands then pcall(function() genv.Sands:Unload() end) end
-genv.Sands = genv
+genv.Sands = Sands
+return Sands
