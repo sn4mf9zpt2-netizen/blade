@@ -1,0 +1,1246 @@
+--[[
+    Blade UI 2.0 | executor edition
+    Single file Luau UI library. No dependencies.
+
+    local Blade = loadstring(game:HttpGet("RAW_URL"))()
+    local Window = Blade:CreateWindow({ Title = "Blade" })
+
+    Window:CreateTab / Tab:CreateSubTab / Tab:CreateSection
+    Section:CreateToggle / CreateSlider / CreateRange / CreateDropdown
+    Section:CreateColorPicker / CreateKeybind / CreateInput / CreateButton
+
+    Read values with Blade.Flags[flag]:Get() / :OnChanged(fn) / :Set(v)
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Http = game:GetService("HttpService")
+
+local cloneref = cloneref or function(obj) return obj end
+local okCore, CoreGui = pcall(function() return cloneref(game:GetService("CoreGui")) end)
+if not okCore then CoreGui = nil end
+
+local U = UDim2.fromOffset
+local V = Vector2.new
+local hex = Color3.fromHex
+local white, black = Color3.new(1, 1, 1), Color3.new()
+local center, right = Enum.TextXAlignment.Center, Enum.TextXAlignment.Right
+local FontWeight = Enum.FontWeight
+
+local Blade = { Version = "2.0.0", Flags = {}, Windows = {}, Configs = {} }
+Blade.Executor = (function()
+    local ok, name = pcall(function()
+        if type(identifyexecutor) == "function" then return identifyexecutor() end
+        if type(getexecutorname) == "function" then return getexecutorname() end
+        return "Unknown"
+    end)
+    return (ok and type(name) == "string") and name or "Unknown"
+end)()
+Blade.Capabilities = {
+    Protect = type(protect_gui) == "function" or (type(syn) == "table" and type(syn.protect_gui) == "function"),
+    CoreGui = CoreGui ~= nil,
+    Files = type(writefile) == "function" and type(readfile) == "function",
+    Hui = type(gethui) == "function",
+}
+
+local default = {
+    Accent = hex("7765FF"), Soft = hex("A093FF"), Text = hex("FFFFFF"), Muted = hex("999BA9"),
+    Base = hex("191A1E"), Panel = hex("1E1F25"), Raised = hex("22232B"), Selected = hex("292B35"),
+    Border = hex("2B2D36"), Track = hex("25262F"), Off = hex("383B49"), Danger = hex("F16A79"),
+}
+Blade.DefaultTheme = table.clone(default)
+
+local bolt = {
+    { 8, 0, 4, 1 }, { 7, 1, 4, 1 }, { 6, 2, 4, 1 }, { 5, 3, 4, 1 },
+    { 4, 4, 5, 1 }, { 3, 5, 5, 1 }, { 6, 6, 5, 1 }, { 5, 7, 4, 1 },
+    { 4, 8, 4, 1 }, { 3, 9, 4, 1 }, { 2, 10, 4, 1 }, { 1, 11, 4, 1 },
+}
+local paths = {
+    Combat = { { 6, 6, 5 }, { 6, 6, 2 } },
+    Movement = { { 0, 3, 3, 3 }, { 1, 6, 3, 6 }, { 0, 9, 2, 9 }, { 7, 1, 4, 7, 7, 7, 6, 11, 11, 5, 8, 5, 9, 1, 7, 1 } },
+    Visuals = { { 0, 6, 3, 2, 8, 2, 12, 6, 9, 10, 3, 10, 0, 6 }, { 6, 6, 2 } },
+    Render = { { 1, 3, 8, 3, 8, 10, 1, 10, 1, 3 }, { 8, 5, 11, 4, 11, 9, 8, 8 }, { 3, 1, 6, 1 } },
+    Misc = { { 1, 3, 11, 3 }, { 1, 6, 11, 6 }, { 1, 9, 11, 9 } },
+    Theme = { { 6, 6, 5 }, { 6, 6, 2.5 }, { 6, 6, 11, 1 } },
+    ["Auto-Buy"] = { { 0, 1, 2, 1, 3, 8, 10, 8, 11, 3, 2, 3 }, { 4, 10.5, .7 }, { 9, 10.5, .7 } },
+    Search = { { 5, 5, 5 }, { 9, 9, 12, 12 } },
+    Folder = { { 1, 10, 1, 2, 5, 2, 6, 4, 11, 4, 11, 6 }, { 1, 10, 4, 6, 13, 6, 10, 10, 1, 10 } },
+    Down = { { 1, 4, 5, 8, 9, 4 } },
+    Right = { { 1, 6, 10, 6 }, { 7, 3, 10, 6, 7, 9 } },
+    Check = { { 1, 6, 4, 9, 10, 3 } },
+    Plus = { { 1, 6, 11, 6 }, { 6, 1, 6, 11 } },
+    Edit = { { 1, 11, 2, 8, 9, 1, 11, 3, 4, 10, 1, 11 } },
+    Delete = { { 1, 3, 11, 3 }, { 3, 4, 4, 11, 9, 11, 10, 4 }, { 4, 1, 8, 1 } },
+}
+local CONFIG_DIR = "Blade/configs/"
+
+local function new(class, parent, props)
+    local obj = Instance.new(class)
+    for key, value in pairs(props or {}) do obj[key] = value end
+    obj.Parent = parent
+    return obj
+end
+local function round(obj, r)
+    new("UICorner", obj, { CornerRadius = UDim.new(0, r) })
+    return obj
+end
+local function clone(t)
+    if type(t) ~= "table" then return t end
+    local out = {}
+    for k, v in pairs(t) do out[k] = clone(v) end
+    return out
+end
+local function safe(fn, ...)
+    if not fn then return end
+    local ok, err = pcall(fn, ...)
+    if not ok then warn("[Blade] " .. tostring(err)) end
+end
+local function asset(s)
+    if not s or s == "" then return nil end
+    local a = tostring(s)
+    return a:match("^%d+$") and ("rbxassetid://" .. a) or a
+end
+local function normalizedHex(s)
+    if typeof(s) == "Color3" then return s:ToHex():upper() end
+    s = tostring(s):gsub("^#", ""):upper()
+    if (#s == 6 or #s == 8) and s:match("^%x+$") then return s end
+end
+local function rgba(s)
+    local a = normalizedHex(s) or "FFFFFF"
+    return hex(a:sub(1, 6)), (tonumber(a:sub(7, 8), 16) or 255) / 255
+end
+local function list(parent, spacing)
+    return new("UIListLayout", parent, { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, spacing) })
+end
+local function codeOf(key)
+    if typeof(key) == "EnumItem" then return key end
+    if type(key) ~= "string" or key == "" then return nil end
+    local ok, k = pcall(function() return Enum.KeyCode[key] end)
+    if ok and k ~= Enum.KeyCode.Unknown then return k end
+end
+local function protect(gui)
+    if type(syn) == "table" and type(syn.protect_gui) == "function" then
+        if pcall(syn.protect_gui, gui) then return true end
+    end
+    if type(protect_gui) == "function" then
+        if pcall(protect_gui, gui) then return true end
+    end
+    return false
+end
+local function guiParent()
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then return hui end
+    end
+    if CoreGui then
+        local probe = Instance.new("Folder")
+        local ok = pcall(function() probe.Parent = CoreGui end)
+        probe:Destroy()
+        if ok then return CoreGui end
+    end
+    return Players.LocalPlayer:WaitForChild("PlayerGui")
+end
+
+function Blade:CreateWindow(opts)
+    local opt = opts or {}
+    local player = Players.LocalPlayer
+    assert(player, "[Blade] must run on the client")
+
+    local win = {
+        Tabs = {}, Theme = table.clone(default), Visible = true, Rows = {}, Hotkeys = {},
+        Motion = math.clamp(tonumber(opt.Motion) or 1, 0, 3),
+        ScaleBase = math.clamp(tonumber(opt.Scale) or 1, .4, 1.5),
+        Backdrop = opt.Backdrop == true, Parent = guiParent(),
+    }
+    local connections, bindings, held, controls = {}, {}, {}, {}
+    local popup, capture, drag, current, firstTab
+    local disposed, revision, startPos = false, 0, V(0, 0)
+    local pos = V(0, 0)
+    local viewKey = codeOf(opt.ToggleKey) or Enum.KeyCode.RightShift
+    local speed = win.Motion
+    local family = opt.FontFamily or "rbxasset://fonts/families/BuilderSans.json"
+    local fonts = {}
+    for _, weight in ipairs({ FontWeight.Regular, FontWeight.Medium, FontWeight.Bold }) do
+        local ok, font = pcall(Font.new, family, weight, Enum.FontStyle.Normal)
+        fonts[weight] = ok and font or nil
+    end
+    local med, bold = FontWeight.Medium, FontWeight.Bold
+
+    local screen = new("ScreenGui", win.Parent, {
+        Name = opt.Name or "BladeUI", ResetOnSpawn = false, DisplayOrder = opt.DisplayOrder or 999,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true,
+    })
+    pcall(function() screen.ScreenInsets = Enum.ScreenInsets.None end)
+    protect(screen)
+    if win.Parent ~= player:FindFirstChild("PlayerGui") then pcall(function() screen.Parent = win.Parent end) end
+    win.Gui = screen
+    table.insert(Blade.Windows, win)
+
+    local function on(signal, fn) table.insert(connections, signal:Connect(fn)) end
+    local function animate(obj, props, seconds)
+        if disposed or not obj.Parent then return end
+        if speed == 0 then for k, v in pairs(props) do obj[k] = v end return end
+        TweenService:Create(obj, TweenInfo.new((seconds or .15) * speed, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props):Play()
+    end
+    local function paint(obj, prop, key, smooth)
+        local record = bindings[obj]
+        if type(key) == "string" then
+            if not record then record = {} bindings[obj] = record end
+            record[prop] = key
+            key = win.Theme[key]
+        elseif record then record[prop] = nil end
+        if smooth then animate(obj, { [prop] = key }, .16) else obj[prop] = key end
+    end
+
+    function win:SetTheme(changes)
+        for k, v in pairs(changes or {}) do
+            local s = normalizedHex(v)
+            if self.Theme[k] and s then self.Theme[k] = hex(s:sub(1, 6)) end
+        end
+        for obj, props in pairs(bindings) do
+            if not obj.Parent then bindings[obj] = nil else
+                for p, k in pairs(props) do obj[p] = self.Theme[k] end
+            end
+        end
+        for _, control in pairs(controls) do if control._redraw then control._redraw() end end
+    end
+    function win:GetTheme() return table.clone(self.Theme) end
+    win:SetTheme(opt.Theme)
+
+    local function rect(parent, x, y, w, h, color, r, class)
+        local obj = new(class or "Frame", parent, { Size = U(w, h), Position = U(x, y), BorderSizePixel = 0, BackgroundTransparency = color and 0 or 1 })
+        if color then paint(obj, "BackgroundColor3", color) end
+        if r then round(obj, r) end
+        if obj:IsA("TextButton") then obj.Text = "" obj.AutoButtonColor = false end
+        return obj
+    end
+    local function button(parent, x, y, w, h, color, r) return rect(parent, x, y, w, h, color, r, "TextButton") end
+    local function text(parent, s, x, y, w, h, color, size, align, weight, edit)
+        local obj = rect(parent, x, y, w, h, nil, nil, edit and "TextBox" or "TextLabel")
+        local face = fonts[weight or FontWeight.Regular]
+        if face then obj.FontFace = face end
+        obj.TextSize = size or 11
+        obj.TextXAlignment = align or Enum.TextXAlignment.Left
+        obj.TextTruncate = Enum.TextTruncate.AtEnd
+        obj.Text = s or ""
+        if edit then obj.ClearTextOnFocus = false paint(obj, "PlaceholderColor3", "Muted") end
+        paint(obj, "TextColor3", color or "Text")
+        return obj
+    end
+    local function hover(b, idle, over)
+        on(b.MouseEnter, function() paint(b, "BackgroundColor3", over or "Selected", true) end)
+        on(b.MouseLeave, function() paint(b, "BackgroundColor3", idle, true) end)
+        return b
+    end
+    local function image(parent, s, x, y, w, h, color)
+        local img = rect(parent, x, y, w, h, nil, nil, "ImageLabel")
+        img.Image = asset(s) or ""
+        img.ScaleType = Enum.ScaleType.Fit
+        paint(img, "ImageColor3", color or white)
+        return img
+    end
+    local function brand(parent, x, y, useWord)
+        if useWord then
+            local src = opt.Wordmark
+            if src then return image(parent, src, x, y, 92, 9, "Text") end
+            return text(parent, opt.Title or "Blade", x - 2, y - 3, 100, 16, "Text", 14, nil, bold)
+        end
+        local src = opt.Logo
+        if src then return image(parent, src, x, y, 24, 24, "Accent") end
+        local root = rect(parent, x, y, 24, 24)
+        for _, v in ipairs(bolt) do rect(root, v[1], v[2], v[3], v[4], "Accent") end
+        return root
+    end
+    local function stroke(parent, x1, y1, x2, y2, c)
+        local dx, dy = x2 - x1, y2 - y1
+        local f = rect(parent, (x1 + x2) / 2, (y1 + y2) / 2, math.sqrt(dx * dx + dy * dy) + .25, 1, c)
+        f.AnchorPoint = V(.5, .5) f.Rotation = math.deg(math.atan2(dy, dx))
+        return f
+    end
+    local function icon(parent, name, x, y, c)
+        local custom = (opt.Icons or {})[name]
+        if custom or (not paths[name] and (type(name) == "number" or tostring(name):find("rbxasset"))) then
+            return image(parent, custom or name, x, y, 12, 12, c)
+        end
+        local root = rect(parent, x, y, 12, 12)
+        for _, p in ipairs(paths[name] or paths.Misc) do
+            if #p == 3 then
+                local f = rect(root, p[1] - p[3], p[2] - p[3], 2 * p[3], 2 * p[3], nil, 12)
+                local ring = new("UIStroke", f, { Thickness = 1 })
+                paint(ring, "Color", c)
+            else
+                for i = 1, #p - 2, 2 do stroke(root, p[i], p[i + 1], p[i + 2], p[i + 3], c) end
+            end
+        end
+        return root
+    end
+    local function scroll(parent, x, y, w, h, thickness)
+        local f = rect(parent, x, y, w, h, nil, nil, "ScrollingFrame")
+        f.CanvasSize = U(0, 0) f.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        f.ScrollingDirection = Enum.ScrollingDirection.Y f.ScrollBarThickness = thickness or 4
+        f.ElasticBehavior = Enum.ElasticBehavior.Never f.ScrollBarImageTransparency = .2
+        paint(f, "ScrollBarImageColor3", "Border")
+        return f
+    end
+    local function clean(obj)
+        for _, v in ipairs(obj:GetDescendants()) do bindings[v] = nil end
+        bindings[obj] = nil obj:Destroy()
+    end
+
+    local stage = rect(screen, 0, 0, 0, 0) stage.Size = UDim2.fromScale(1, 1)
+    local backdrop = rect(stage, 0, 0, 0, 0, "Accent") backdrop.Size = UDim2.fromScale(1, 1)
+    backdrop.Visible = win.Backdrop
+    new("UIGradient", backdrop, { Rotation = 90, Color = ColorSequence.new(white, Color3.fromRGB(190, 190, 203)) })
+    for _, v in ipairs({ { -.25, .06, .84, .59 }, { .7, .29, .67, .55 }, { -.3, .60, .89, .66 } }) do
+        local f = rect(backdrop, 0, 0, 0, 0, black, 9999)
+        f.Size = UDim2.fromScale(v[3], v[4]) f.Position = UDim2.fromScale(v[1], v[2])
+        f.BackgroundTransparency = .955 f.Rotation = 14
+    end
+    local host = rect(stage, 0, 0, 730, 446) host.ZIndex = 3 host.AnchorPoint = V(.5, .5)
+    local scale = new("UIScale", host, { Scale = 1 })
+    rect(host, 40, 0, 690, 446, "Base", 16)
+    local side = rect(host, 0, 10, 152, 426, "Panel", 15) side.ZIndex = 3
+    local wash = rect(side, 0, 0, 152, 426, "Accent", 15) wash.BackgroundTransparency = .89
+    new("UIGradient", wash, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(.46, 1), NumberSequenceKeypoint.new(1, 1) }) })
+
+    local title = button(side, 0, 0, 152, 44)
+    brand(title, 10, 10, false)
+    if opt.Title then text(title, opt.Title, 40, 0, 108, 44, "Text", 15, nil, bold) else brand(title, 42, 18, true) end
+
+    local nav = scroll(side, 0, 45, 152, 333, 2) list(nav, 0)
+    local avatar = image(side, opt.Avatar or ("rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150"), 10, 391, 25, 25)
+    avatar.BackgroundTransparency = 0 paint(avatar, "BackgroundColor3", "Raised") round(avatar, 20)
+    text(side, opt.Username or player.DisplayName, 45, 391, 102, 13, "Text", 11, nil, med)
+    text(side, opt.Caption or ("@" .. player.Name), 45, 404, 101, 12, "Muted", 10)
+
+    local bar = button(host, 162, 10, 558, 35) bar.ZIndex = 4
+    local searchFrame = rect(bar, 0, 0, 254, 35, "Panel", 7)
+    icon(searchFrame, "Search", 11, 11, "Muted")
+    local query = text(searchFrame, "", 34, 0, 212, 35, "Text", 11, nil, nil, true)
+    query.PlaceholderText = "Search element"
+    local configs = hover(button(bar, 466, 0, 92, 35, "Panel", 7), "Panel")
+    local presetTitle = text(configs, opt.Profile or "Default", 4, 0, 58, 35, "Text", 10, right)
+    icon(configs, "Folder", 69, 11, "Text")
+    local crumbs = button(host, 162, 54, 540, 26) crumbs.ZIndex = 2
+    local home = rect(host, 152, 0, 578, 446) home.ZIndex = 2
+    brand(home, 277, 213, false)
+    text(home, opt.Welcome or "Welcome to Blade Client.", 0, 247, 578, 20, "Text", 13, center, med)
+    text(home, opt.Subtitle or "To get started, please familiarize yourself with our product.", 12, 266, 554, 17, "Muted", 11, center)
+    local curtain = rect(host, 153, 51, 575, 392, "Base", 12) curtain.ZIndex = 5 curtain.BackgroundTransparency = 1
+
+    local function reveal()
+        curtain.BackgroundTransparency = .09
+        animate(curtain, { BackgroundTransparency = 1 }, .24)
+    end
+    local function close()
+        capture = nil
+        if popup then
+            local old = popup popup = nil
+            if old.original then old.original.ZIndex = old.z end
+            if old.page and old.page.Body and old.page.Body.Parent then old.page.Body.ScrollingEnabled = true end
+            clean(old.layer)
+        end
+    end
+    local function pop(x, y, w, h, kind, original)
+        close()
+        local layer = rect(host, 0, 0, 730, 446) layer.ZIndex = 10
+        local shade = button(layer, 0, 0, 730, 446, black, 16) shade.BackgroundTransparency = 1
+        animate(shade, { BackgroundTransparency = .47 }, .13)
+        local box = button(layer, math.clamp(x, 7, 723 - w), math.clamp(y, 8, 438 - h), w, h, "Raised", 9) box.ZIndex = 2
+        local target = box.Position box.Position = target + U(0, 5)
+        animate(box, { Position = target }, .19)
+        popup = { layer = layer, kind = kind, original = original, z = original and original.ZIndex, page = current }
+        if original then original.ZIndex = 11 end
+        if current and current.Body then current.Body.ScrollingEnabled = false end
+        on(shade.Activated, close)
+        return box
+    end
+    local function relative(obj)
+        local p = (obj.AbsolutePosition - host.AbsolutePosition) / scale.Scale
+        return p.X, p.Y
+    end
+    local function pointer(obj, fn)
+        on(obj.InputBegan, function(input)
+            local touch = input.UserInputType == Enum.UserInputType.Touch
+            if not touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+            local origin = V(input.Position.X, input.Position.Y)
+            local function move(p)
+                if not obj.Parent then drag = nil return end
+                local d = p - obj.AbsolutePosition
+                local s = obj.AbsoluteSize
+                fn(math.clamp(d.X / math.max(s.X, 1), 0, 1), math.clamp(d.Y / math.max(s.Y, 1), 0, 1), p - origin)
+            end
+            drag = { touch = touch, input = input, move = move }
+            move(origin)
+        end)
+    end
+    on(UIS.InputChanged, function(i)
+        if drag and ((drag.touch and i == drag.input) or (not drag.touch and i.UserInputType == Enum.UserInputType.MouseMovement)) then
+            drag.move(V(i.Position.X, i.Position.Y))
+        end
+    end)
+    local function fit()
+        local s = stage.AbsoluteSize
+        if s.X < 2 or s.Y < 2 then return end
+        scale.Scale = math.max(.05, math.min(win.ScaleBase, (s.X - 12) / 730, (s.Y - 12) / 446))
+        local dx, dy = math.max(0, s.X / 2 - 365 * scale.Scale), math.max(0, s.Y / 2 - 223 * scale.Scale)
+        pos = V(math.clamp(pos.X, -dx, dx), math.clamp(pos.Y, -dy, dy))
+        host.Position = UDim2.new(.5, pos.X, .5, pos.Y)
+    end
+    on(stage:GetPropertyChangedSignal("AbsoluteSize"), fit) fit()
+    local dragger = button(bar, 256, 0, 208, 35)
+    pointer(dragger, function(_, _, delta)
+        if delta.Magnitude == 0 then startPos = pos end
+        pos = (startPos or pos) + delta fit()
+    end)
+
+    local function releaseKey(key)
+        local history = held[key] held[key] = nil
+        if history then for control, previous in pairs(history) do control:Set(previous) end end
+    end
+    local function releaseAll() for key in pairs(held) do releaseKey(key) end end
+
+    function win:SetVisible(visible)
+        if disposed then return end
+        self.Visible = visible == true
+        revision += 1 local token = revision
+        close() drag = nil pcall(function() query:ReleaseFocus() end) releaseAll()
+        backdrop.Visible = self.Visible and win.Backdrop
+        if self.Visible then
+            host.Visible = true fit()
+            local p = host.Position host.Position = p + U(0, 9)
+            animate(host, { Position = p }, .21) reveal()
+        else
+            fit() animate(host, { Position = host.Position + U(0, 10) }, .12)
+            task.delay(.12 * speed, function() if not disposed and revision == token then host.Visible = false end end)
+        end
+    end
+    function win:Toggle() self:SetVisible(not self.Visible) end
+    function win:SetBackdrop(v) win.Backdrop = v == true backdrop.Visible = self.Visible and win.Backdrop end
+    function win:SetScale(v) win.ScaleBase = math.clamp(tonumber(v) or 1, .4, 1.5) fit() end
+    function win:SetFont(fam)
+        family = fam
+        for _, weight in ipairs({ FontWeight.Regular, FontWeight.Medium, FontWeight.Bold }) do
+            local ok, font = pcall(Font.new, family, weight, Enum.FontStyle.Normal)
+            if ok then fonts[weight] = font end
+        end
+        for _, obj in ipairs(screen:GetDescendants()) do
+            if obj:IsA("TextLabel") or obj:IsA("TextBox") then
+                local face = fonts[obj.FontFace.Weight] or fonts[FontWeight.Regular]
+                if face then obj.FontFace = face end
+            end
+        end
+    end
+
+    if UIS.TouchEnabled or opt.ShowLauncher then
+        local launch = button(stage, 10, 56, 38, 38, "Panel", 12) launch.ZIndex = 6 brand(launch, 7, 7, false)
+        on(launch.Activated, function() win:Toggle() end)
+    end
+    local notices = rect(stage, 18, 0, 278, 0) notices.Position = UDim2.new(0, 18, 1, -20) notices.AnchorPoint = V(0, 1)
+    notices.AutomaticSize = Enum.AutomaticSize.Y notices.ZIndex = 8 list(notices, 6)
+    function win:Notify(message, seconds)
+        if disposed then return end
+        local wrap = rect(notices, 0, 0, 278, 40)
+        local card = button(wrap, -292, 0, 278, 40, "Panel", 8)
+        brand(card, 8, 8, false)
+        text(card, tostring(message), 40, 0, 230, 38, "Text", 11)
+        local life = rect(card, 10, 38, 258, 2, "Soft", 1)
+        animate(card, { Position = U(0, 0) }, .25)
+        local time = math.max(tonumber(seconds) or 3, .25)
+        TweenService:Create(life, TweenInfo.new(time, Enum.EasingStyle.Linear), { Size = U(0, 2) }):Play()
+        local done = false
+        local function dismiss()
+            if done or disposed or not wrap.Parent then return end
+            done = true
+            animate(card, { Position = U(-292, 0) }, .2)
+            task.delay(.2 * speed, function() if wrap.Parent then clean(wrap) end end)
+        end
+        on(card.Activated, dismiss) task.delay(time, dismiss)
+    end
+
+    local function bindingMenu(control, anchor)
+        local x, y = relative(anchor)
+        local box = pop(x - 148, y + 10, 208, 98, "key")
+        local set = hover(button(box, 12, 12, 184, 30, "Selected", 6), "Selected", "Off")
+        icon(set, "Combat", 9, 9, "Muted") icon(set, "Plus", 163, 9, "Muted")
+        local label = text(set, "", 30, 0, 128, 30, "Text", 11)
+        local modes = {}
+        local function refresh()
+            label.Text = control.Key and control.Key.Name or "Set key"
+            for name, b in pairs(modes) do paint(b, "BackgroundColor3", control.Mode == name and "Accent" or "Selected", true) end
+        end
+        for i, name in ipairs({ "Toggle", "Hold" }) do
+            local b = button(box, 12 + (i - 1) * 92, 55, 92, 30, "Selected", 5) modes[name] = b
+            text(b, name, 0, 0, 92, 30, "Text", 11, center)
+            on(b.Activated, function() control.Mode = name refresh() end)
+        end
+        on(set.Activated, function()
+            label.Text = "Key / Backspace"
+            capture = function(key)
+                capture = nil
+                if key ~= Enum.KeyCode.Escape and key ~= viewKey then
+                    if key == Enum.KeyCode.Backspace or key == Enum.KeyCode.Delete then control.Key = nil else control.Key = key end
+                end
+                refresh()
+            end
+        end)
+        refresh()
+    end
+    on(UIS.InputBegan, function(i, processed)
+        local key = i.KeyCode
+        if key == Enum.KeyCode.Unknown then return end
+        if capture then capture(key) return end
+        if UIS:GetFocusedTextBox() then return end
+        if key == Enum.KeyCode.Escape and popup then close() return end
+        if processed then return end
+        if key == viewKey then win:Toggle() return end
+        if popup or held[key] then return end
+        for _, control in ipairs(win.Hotkeys) do
+            if control.Key == key then
+                if control.Mode == "Hold" then
+                    held[key] = held[key] or {}
+                    held[key][control] = control:Get()
+                    control:Set(true)
+                else
+                    control:Set(not control:Get())
+                end
+            end
+        end
+    end)
+    on(UIS.InputEnded, function(i)
+        if drag and (i == drag.input or (not drag.touch and i.UserInputType == Enum.UserInputType.MouseButton1)) then drag = nil end
+        releaseKey(i.KeyCode)
+    end)
+    on(UIS.WindowFocusReleased, function() drag = nil releaseAll() end)
+
+    local function colorMenu(control, anchor)
+        local x, y = relative(anchor)
+        local box = pop(x - 10, y - 9, 136, 211, "color")
+        local swatch = rect(box, 10, 10, 12, 12, white, 3)
+        text(box, control.Name, 32, 5, 98, 22, "Text", 10)
+        local field = button(box, 10, 32, 100, 100, white, 4)
+        local sat = rect(field, 0, 0, 100, 100, white, 4)
+        new("UIGradient", sat, { Transparency = NumberSequence.new(0, 1) })
+        local dark = rect(field, 0, 0, 100, 100, black, 4)
+        new("UIGradient", dark, { Rotation = 90, Transparency = NumberSequence.new(1, 0) })
+        local cursor = rect(field, 0, 0, 7, 7, nil, 8) cursor.AnchorPoint = V(.5, .5)
+        new("UIStroke", cursor, { Thickness = 1.5, Color = white })
+        local hue = button(box, 115, 32, 16, 100)
+        local strip = rect(hue, 5, 0, 6, 100, white, 3)
+        local gradient = {}
+        for j = 0, 6 do table.insert(gradient, ColorSequenceKeypoint.new(j / 6, Color3.fromHSV(1 - j / 6, 1, 1))) end
+        new("UIGradient", strip, { Rotation = 90, Color = ColorSequence.new(gradient) })
+        local hPin = rect(hue, 8, 0, 8, 8, white, 8) hPin.AnchorPoint = V(.5, .5)
+        local alpha = button(box, 10, 137, 112, 16)
+        local ribbon = rect(alpha, 0, 5, 112, 6, white, 3)
+        new("UIGradient", ribbon, { Transparency = NumberSequence.new(.93, 0) })
+        local aPin = rect(alpha, 0, 8, 8, 8, white, 8) aPin.AnchorPoint = V(.5, .5)
+        local well = rect(box, 10, 158, 116, 21, "Selected", 4)
+        local fieldText = text(well, "", 6, 0, 104, 21, "Text", 10, nil, nil, true)
+        local h, s, v, a
+        local function read(value)
+            local c, opacity = rgba(value)
+            h, s, v = c:ToHSV() a = opacity
+        end
+        local function update(commit)
+            local c = Color3.fromHSV(h, s, v)
+            field.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+            swatch.BackgroundColor3 = c ribbon.BackgroundColor3 = c
+            cursor.Position = UDim2.fromScale(s, 1 - v)
+            hPin.Position = UDim2.new(0, 8, 1 - h, 0)
+            aPin.Position = UDim2.new(a, 0, 0, 8)
+            fieldText.Text = "#" .. c:ToHex():upper() .. string.format("%02X", math.round(255 * a))
+            if commit then control:Set(fieldText.Text:sub(2)) end
+        end
+        on(fieldText.FocusLost, function()
+            if not box.Parent then return end
+            local value = normalizedHex(fieldText.Text)
+            if value then read(value) end
+            update(value ~= nil)
+        end)
+        pointer(field, function(xp, yp) s = xp v = 1 - yp update(true) end)
+        pointer(hue, function(_, yp) h = 1 - yp update(true) end)
+        pointer(alpha, function(xp) a = xp update(true) end)
+        for i, c in ipairs({ "FFFFFF", "7765FF", "FFAB67", "FE72A9", "BBF566", "FF5858", "74EEC6" }) do
+            local b = button(box, 10 + (i - 1) * 17.5, 188, 11, 11, hex(c), 10)
+            on(b.Activated, function() read(c) update(true) end)
+        end
+        read(control:Get()) update(false)
+    end
+
+    local function register(flag, control, row)
+        if flag then
+            assert(not Blade.Flags[flag], "[Blade] duplicate Flag: " .. flag)
+            Blade.Flags[flag] = control
+            control.Flag = flag
+        end
+        controls[control] = true
+        if row then table.insert(win.Rows, row) end
+    end
+    local function valueControl(flag, label, initial, normalize, callback)
+        local value = normalize(initial)
+        local c = { Name = label, Default = clone(value), Listeners = {}, Visible = true }
+        function c:Get() return clone(value) end
+        function c:Set(raw, silent)
+            local v = normalize(raw)
+            if v == nil or disposed then return self end
+            value = v
+            if self._draw then self._draw(v, true) end
+            if not silent then
+                safe(callback, clone(v), self)
+                for _, fn in ipairs(self.Listeners) do safe(fn, clone(v), self) end
+            end
+            return self
+        end
+        function c:OnChanged(fn) table.insert(self.Listeners, fn) return self end
+        function c:Reset() return self:Set(self.Default) end
+        function c:SetVisible(v)
+            self.Visible = v ~= false
+            if self.Row then self.Row.Visible = self.Visible end
+        end
+        return c
+    end
+    local function makeColor(flag, label, initial, callback, row, x)
+        local function normalize(s)
+            local code = normalizedHex(s)
+            if not code then return nil end
+            return #code == 6 and code .. "FF" or code
+        end
+        local c = valueControl(flag, label, normalize(initial) or "FFFFFFFF", normalize, function(value, ctrl)
+            local rgb, alpha = rgba(value)
+            safe(callback, rgb, alpha, ctrl)
+        end)
+        local chip = button(row, x, 13, 13, 13, white, 3)
+        c._draw = function(v)
+            local rgb, alpha = rgba(v)
+            chip.BackgroundColor3 = rgb chip.BackgroundTransparency = 1 - alpha * .88 - .12
+        end
+        c._redraw = function() c._draw(c:Get()) end
+        c._draw(c:Get())
+        on(chip.Activated, function() colorMenu(c, chip) end)
+        function c:GetColor() return rgba(self:Get()) end
+        return c
+    end
+    local function choose(c, anchor, options, multi)
+        local x, y = relative(anchor)
+        local height = math.min(246, 10 + #options * 24)
+        local box = pop(x + anchor.Size.X.Offset - 160, y - 5, 160, height, "select")
+        local sc = scroll(box, 5, 5, 150, height - 10, 3) list(sc, 0)
+        local refreshers = {}
+        for i, name in ipairs(options) do
+            local b = button(sc, 0, 0, 146, 24, "Raised", 4) b.LayoutOrder = i
+            local check = icon(b, "Check", 7, 6, "Text")
+            local label = text(b, name, 26, 0, 116, 24, "Muted", 11)
+            local function redraw()
+                local value = c:Get()
+                local picked = (multi and table.find(value, name) ~= nil) or value == name
+                check.Visible = picked
+                paint(label, "TextColor3", picked and "Text" or "Muted")
+                paint(b, "BackgroundColor3", picked and "Selected" or "Raised")
+            end
+            table.insert(refreshers, redraw) redraw()
+            on(b.MouseEnter, function() paint(b, "BackgroundColor3", "Selected", true) end)
+            on(b.MouseLeave, redraw)
+            on(b.Activated, function()
+                if not multi then close() c:Set(name) return end
+                local value = c:Get()
+                local index = table.find(value, name)
+                if index then table.remove(value, index) else table.insert(value, name) end
+                c:Set(value)
+                if box.Parent then for _, fn in ipairs(refreshers) do fn() end end
+            end)
+        end
+    end
+
+    local function makeSection(page, titleText, column)
+        local col = page.Columns[column or 1]
+        assert(col, "[Blade] Section side must be Left or Right")
+        local group = rect(col, 0, 0, 264, 0)
+        group.AutomaticSize = Enum.AutomaticSize.Y group.LayoutOrder = #col:GetChildren()
+        text(group, titleText, 0, 0, 264, 17, "Text", 11, nil, med)
+        local card = rect(group, 0, 22, 264, 0, "Panel", 8)
+        card.AutomaticSize = Enum.AutomaticSize.Y list(card, 0)
+        local section = {}
+        local count = 0
+        local function row(label, width)
+            count += 1
+            local f = rect(card, 0, 0, 264, 39) f.LayoutOrder = count f.Name = label
+            if count > 1 then rect(f, 10, 0, 244, 1, "Border").BackgroundTransparency = .33 end
+            local labelText = text(f, label, 10, 0, width or 126, 39, "Muted", 11)
+            return f, labelText
+        end
+        local function track(label, f)
+            return { Label = label, Path = string.lower(label .. " " .. titleText .. " " .. page.Path), Row = f, Page = page }
+        end
+        local function autoFlag(label) return label .. "_" .. tostring(count) .. "_" .. Http:GenerateGUID(false):sub(1, 6) end
+
+        function section:CreateToggle(opts)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Toggle"
+            local flag = o.Flag or autoFlag(label)
+            local bindable = o.Bindable ~= false
+            local edge = 226 - (o.Color and 23 or 0) - (bindable and 28 or 0)
+            local f, labelText = row(label, edge - 12)
+            local c = valueControl(flag, label, o.Default == true, function(v) if type(v) == "boolean" then return v end end, o.Callback)
+            register(flag, c, track(label, f))
+            local hit = button(f, 0, 0, edge, 39)
+            local switch = button(f, 226, 10, 28, 19, "Track", 12)
+            local dot = rect(switch, 2, 2, 15, 15, "Off", 12)
+            local function flip() c:Set(not c:Get()) end
+            on(hit.Activated, flip) on(switch.Activated, flip)
+            if bindable then
+                c.Key = codeOf(o.Key) c.Mode = o.Mode == "Hold" and "Hold" or "Toggle"
+                table.insert(win.Hotkeys, c)
+                local more = button(f, edge, 4, 26, 31)
+                for i = 0, 2 do rect(more, 7 + i * 4, 15, 2, 2, "Text", 2) end
+                on(more.Activated, function() bindingMenu(c, more) end)
+            end
+            if o.Color then c.Color = makeColor(flag .. ".color", label, o.Color, o.ColorCallback, f, 202) end
+            c.Row = f
+            c._draw = function(value, smooth)
+                local dest = U(value and 11 or 2, 2)
+                if smooth then animate(dot, { Position = dest }, .18) else dot.Position = dest end
+                paint(dot, "BackgroundColor3", value and "Accent" or "Off", smooth)
+                paint(switch, "BackgroundColor3", value and "Selected" or "Track", smooth)
+                paint(labelText, "TextColor3", value and "Text" or "Muted", smooth)
+            end
+            c._redraw = function() c._draw(c:Get()) end
+            c._draw(c:Get())
+            return c
+        end
+        function section:CreateDropdown(opts)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Dropdown"
+            local items = table.clone(o.Items or {})
+            assert(#items > 0, "[Blade] Dropdown needs Items")
+            local flag = o.Flag or autoFlag(label)
+            local multi = o.Multi == true
+            local function normalize(v)
+                if not multi then
+                    if table.find(items, v) then return v end
+                    return nil
+                end
+                if type(v) ~= "table" then return nil end
+                local out = {}
+                for _, key in ipairs(items) do if table.find(v, key) then table.insert(out, key) end end
+                return out
+            end
+            local width = math.clamp(o.Width or 76, 60, 130)
+            local f = row(label, 238 - width - (o.Color and 22 or 0))
+            local c = valueControl(flag, label, normalize(o.Default) or (multi and {} or items[1]), normalize, o.Callback)
+            register(flag, c, track(label, f))
+            local b = hover(button(f, 254 - width, 9, width, 21, "Raised", 4), "Raised")
+            local content = text(b, "", 6, 0, width - 25, 21, "Text", 10, center)
+            icon(b, "Down", width - 17, 5, "Muted")
+            c._draw = function(v)
+                if not multi then content.Text = v return end
+                content.Text = (v[1] or "None") .. (#v > 1 and (", +" .. (#v - 1)) or "")
+            end
+            c._redraw = function() c._draw(c:Get()) end
+            c._draw(c:Get())
+            c.Row = f
+            if o.Color then c.Color = makeColor(flag .. ".color", label, o.Color, o.ColorCallback, f, 232 - width) end
+            on(b.Activated, function() choose(c, b, items, multi) end)
+            return c
+        end
+        local function slider(opts, dual)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Slider"
+            local lo, hi, step = o.Min or 0, o.Max or 100, o.Step or 1
+            assert(hi > lo and step > 0, "[Blade] slider needs Max > Min and Step > 0")
+            local decimals = o.Decimals or #(tostring(step):match("%.(%d+)") or "")
+            local flag = o.Flag or autoFlag(label)
+            local function snap(n)
+                if n >= hi then return hi end
+                return math.clamp(lo + math.round((n - lo) / step) * step, lo, hi)
+            end
+            local function normalize(v)
+                if dual then
+                    if type(v) ~= "table" or type(v[1]) ~= "number" or type(v[2]) ~= "number" then return nil end
+                    local a, b = snap(v[1]), snap(v[2])
+                    return { math.min(a, b), math.max(a, b) }
+                end
+                if type(v) == "number" then return snap(v) end
+            end
+            local function fmt(n) return string.format("%." .. decimals .. "f", n) .. (o.Suffix or "") end
+            local f = row(label, dual and 76 or 86)
+            local c = valueControl(flag, label, normalize(o.Default) or (dual and { lo, hi } or lo), normalize, o.Callback)
+            register(flag, c, track(label, f))
+            local display = text(f, "", dual and 84 or 94, 0, dual and 65 or 50, 39, "Text", 11, right)
+            local zone = button(f, 151, 3, 106, 33)
+            local trackBar = rect(zone, 3, 14, 100, 5, "Track", 5)
+            local fill = rect(trackBar, 0, 0, 0, 5, "Accent", 5)
+            local function handle(reverse)
+                if not dual then
+                    local dot = rect(trackBar, 0, 2.5, 10, 10, "Text", 6) dot.AnchorPoint = V(.5, .5)
+                    return dot
+                end
+                local thumb = rect(trackBar, 0, 2.5, 10, 10) thumb.AnchorPoint = V(.5, .5)
+                for i = 0, 7 do
+                    local h = math.max(2, 10 - math.floor(i * .95))
+                    rect(thumb, reverse and 8 - i or 1 + i, (10 - h) / 2, 1, h, "Text")
+                end
+                return thumb
+            end
+            local a = handle(false)
+            local b = dual and handle(true)
+            local function ratio(n) return (n - lo) / (hi - lo) end
+            local picking, sliding
+            c._draw = function(v, smooth)
+                local l = dual and ratio(v[1]) or 0
+                local r = ratio(dual and v[2] or v)
+                local function place(obj, props)
+                    if smooth and not sliding then animate(obj, props, .14) else for k, val in pairs(props) do obj[k] = val end end
+                end
+                display.Text = dual and (fmt(v[1]) .. "   " .. fmt(v[2])) or fmt(v)
+                place(fill, { Position = U(l * 100, 0), Size = U((r - l) * 100, 5) })
+                place(a, { Position = U((dual and l or r) * 100, 2.5) })
+                if b then place(b, { Position = U(r * 100, 2.5) }) end
+            end
+            c._redraw = function() c._draw(c:Get()) end
+            c._draw(c:Get())
+            c.Row = f
+            pointer(zone, function(x, _, delta)
+                local n = lo + math.clamp((106 * x - 3) / 100, 0, 1) * (hi - lo)
+                sliding = true
+                if dual then
+                    local v = c:Get()
+                    if not picking or delta.Magnitude == 0 then picking = n < (v[1] + v[2]) / 2 and 1 or 2 end
+                    if picking == 1 then v[1] = math.min(n, v[2]) else v[2] = math.max(n, v[1]) end
+                    c:Set(v)
+                else
+                    c:Set(n)
+                end
+                sliding = false
+            end)
+            return c
+        end
+        function section:CreateSlider(o) return slider(o, false) end
+        function section:CreateRange(o) return slider(o, true) end
+        function section:CreateColorPicker(opts)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Color"
+            local flag = o.Flag or autoFlag(label)
+            local f = row(label, 150)
+            local c = makeColor(flag, label, o.Default, o.Callback, f, 239)
+            register(flag, c, track(label, f))
+            c.Row = f
+            local code = text(f, "#" .. c:Get():sub(1, 6), 151, 0, 78, 39, "Text", 10, right)
+            local draw = c._draw
+            c._draw = function(v, s) draw(v, s) code.Text = "#" .. v:sub(1, 6) end
+            c._redraw = function() c._draw(c:Get()) end
+            return c
+        end
+        function section:CreateInput(opts)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Input"
+            local flag = o.Flag or autoFlag(label)
+            local f = row(label, 112)
+            local c = valueControl(flag, label, o.Default or "", function(v) if type(v) == "string" then return v:sub(1, o.MaxLength or 96) end end, o.Callback)
+            register(flag, c, track(label, f))
+            local inset = rect(f, 123, 8, 131, 23, "Raised", 4)
+            local edit = text(inset, c:Get(), 6, 0, 119, 23, "Text", 11, nil, nil, true)
+            edit.PlaceholderText = o.Placeholder or "Type here"
+            c._draw = function(v) edit.Text = v end
+            c.Row = f
+            on(edit.FocusLost, function() c:Set(edit.Text) end)
+            return c
+        end
+        function section:CreateKeybind(opts)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Keybind"
+            local flag = o.Flag or autoFlag(label)
+            local f = row(label, 150)
+            local c = valueControl(flag, label, o.Default == true, function(v) if type(v) == "boolean" then return v end end, o.Callback)
+            register(flag, c, track(label, f))
+            c.Key = codeOf(o.Key) c.Mode = o.Mode == "Hold" and "Hold" or "Toggle"
+            table.insert(win.Hotkeys, c)
+            local b = hover(button(f, 166, 9, 88, 21, "Raised", 4), "Raised")
+            local caption = text(b, "", 6, 0, 76, 21, "Text", 10, center)
+            local function refresh() caption.Text = c.Key and c.Key.Name or "None" end
+            refresh()
+            on(b.Activated, function() bindingMenu(c, b) end)
+            c.Row = f
+            local base = c.Set
+            c.Set = function(self, v, silent)
+                base(self, v, silent)
+                refresh()
+                return self
+            end
+            return c
+        end
+        function section:CreateButton(opts)
+            local o = opts or {}
+            local label = o.Name or o.Title or "Button"
+            local f, labelText = row(label, 222)
+            paint(labelText, "TextColor3", "Text")
+            icon(f, "Right", 238, 13, "Muted")
+            local b = button(f, 0, 0, 264, 39)
+            on(b.MouseEnter, function() paint(labelText, "TextColor3", "Soft", true) end)
+            on(b.MouseLeave, function() paint(labelText, "TextColor3", "Text", true) end)
+            on(b.Activated, function() safe(o.Callback, win) end)
+            return b
+        end
+        function section:CreateParagraph(opts)
+            local o = opts or {}
+            count += 1
+            local f = rect(card, 0, 0, 264, 0) f.AutomaticSize = Enum.AutomaticSize.Y f.LayoutOrder = count
+            local body = text(f, o.Content or o.Text or "", 10, 9, 244, 0, "Muted", 11)
+            body.TextWrapped = true body.AutomaticSize = Enum.AutomaticSize.Y
+            return body
+        end
+        function section:CreateDivider()
+            count += 1
+            rect(card, 0, 0, 264, 1, "Border").LayoutOrder = count
+        end
+        return section
+    end
+
+    local function highlight(selected)
+        for _, tab in ipairs(win.Tabs) do
+            local yes = tab == selected
+            tab.Indicator.Visible = yes
+            animate(tab.Button, { BackgroundTransparency = yes and 0 or 1 })
+            paint(tab.Label, "TextColor3", yes and "Text" or "Muted", true)
+        end
+    end
+    function win:Home()
+        close()
+        if current then current.Body.Visible = false end
+        current = nil home.Visible = true crumbs.Visible = false highlight(firstTab) reveal()
+    end
+    on(title.Activated, function() win:Home() end)
+
+    local function pageMenu(tab)
+        if #tab.SubTabs < 2 then return end
+        local box = pop(162, 10, 146, math.min(412, 12 + #tab.SubTabs * 24), "pages", side)
+        local options = scroll(box, 5, 6, 138, box.Size.Y.Offset - 12, 3) list(options, 0)
+        for i, sub in ipairs(tab.SubTabs) do
+            local active = sub == tab.Active
+            local b = hover(button(options, 0, 0, 134, 24, active and "Selected" or "Raised", 5), active and "Selected" or "Raised")
+            b.LayoutOrder = i
+            text(b, sub.Title, 8, 0, 123, 24, active and "Text" or "Muted", 11)
+            if active then rect(b, 0, 7, 2, 10, "Accent", 1) end
+            on(b.Activated, function() sub:Select() end)
+        end
+    end
+    on(crumbs.Activated, function() if current then pageMenu(current) end end)
+
+    function win:SelectTab(tab, sub)
+        close()
+        if current and current ~= tab then current.Body.Visible = false end
+        current = tab
+        home.Visible = false
+        tab.Body.Visible = true
+        crumbs.Visible = true
+        for _, child in ipairs(crumbs:GetChildren()) do clean(child) end
+        icon(crumbs, tab.Icon, 0, 7, "Text")
+        local len = math.clamp(#tab.Title * 6 + 5, 41, 165)
+        text(crumbs, tab.Title, 22, 0, len, 26, "Text", 11)
+        icon(crumbs, "Right", len + 25, 7, "Muted")
+        text(crumbs, sub and sub.Title or "", len + 45, 0, 300, 26, "Muted", 11)
+        highlight(tab)
+        reveal()
+    end
+
+    function win:CreateTab(opts)
+        local o = type(opts) == "table" and opts or { Title = tostring(opts) }
+        local titleText = o.Title or o.Name or "Tab"
+        local tab = { Title = titleText, SubTabs = {}, Window = win, Icon = o.Icon or titleText }
+        table.insert(self.Tabs, tab)
+        firstTab = firstTab or tab
+        local wrap = rect(nav, 0, 0, 150, 26) wrap.LayoutOrder = #self.Tabs
+        local b = button(wrap, 8, 0, 137, 26, "Selected", 5)
+        b.BackgroundTransparency = tab == firstTab and 0 or 1
+        tab.Button = b
+        tab.Indicator = rect(wrap, 1, 8, 2, 10, "Accent", 2)
+        tab.Indicator.Visible = tab == firstTab
+        icon(b, tab.Icon, 7, 7, "Muted")
+        tab.Label = text(b, titleText, 29, 0, 104, 26, tab == firstTab and "Text" or "Muted", 11)
+        on(b.MouseEnter, function() if not tab.Indicator.Visible then animate(b, { BackgroundTransparency = .55 }) end end)
+        on(b.MouseLeave, function() if not tab.Indicator.Visible then animate(b, { BackgroundTransparency = 1 }) end end)
+        on(b.Activated, function() pageMenu(tab) end)
+
+        local body = rect(host, 162, 84, 558, 352) body.Visible = false body.ZIndex = 2 body.Name = titleText
+        tab.Body = body
+        local chips
+
+        function tab:CreateSubTab(subOpts)
+            local so = type(subOpts) == "table" and subOpts or { Title = tostring(subOpts) }
+            local sub = { Title = so.Title or so.Name or "Page", Tab = tab, Columns = {} }
+            table.insert(self.SubTabs, sub)
+            if #self.SubTabs == 1 then
+                chips = rect(body, 0, 0, 558, 22)
+                local layout = list(chips, 6) layout.FillDirection = Enum.FillDirection.Horizontal
+            end
+            local chip = hover(button(chips, 0, 0, 0, 22, "Raised", 4), "Raised")
+            chip.LayoutOrder = #self.SubTabs
+            chip.Size = U(#sub.Title * 6 + 16, 22)
+            text(chip, sub.Title, 8, 0, #sub.Title * 6 + 4, 22, "Muted", 10)
+            local sc = scroll(body, 0, 30, 558, 322, 7) sc.Visible = false sc.Name = "Page_" .. sub.Title
+            sub.Body = sc
+            for i = 1, 2 do
+                local col = rect(sc, (i - 1) * 274, 0, 264, 0)
+                col.AutomaticSize = Enum.AutomaticSize.Y list(col, 6)
+                sub.Columns[i] = col
+            end
+            sub.Path = titleText .. " " .. sub.Title
+            function sub:Select()
+                close()
+                if tab.Active and tab.Active ~= sub then tab.Active.Body.Visible = false end
+                tab.Active = sub
+                sc.Visible = true
+                for _, child in ipairs(chips:GetChildren()) do
+                    if child:IsA("TextButton") then
+                        local label = child:FindFirstChildOfClass("TextLabel")
+                        local active = label and label.Text == sub.Title
+                        paint(child, "BackgroundColor3", active and "Selected" or "Raised", true)
+                        if label then paint(label, "TextColor3", active and "Text" or "Muted", true) end
+                    end
+                end
+                win:SelectTab(tab, sub)
+            end
+            function sub:CreateSection(secOpts)
+                local so2 = type(secOpts) == "table" and secOpts or { Title = tostring(secOpts) }
+                local col = (so2.Side == "Right" or so2.Side == 2 or so2.Side == "2") and 2 or 1
+                return makeSection(sub, so2.Title or "Section", col)
+            end
+            return sub
+        end
+        function tab:CreateSection(secOpts)
+            if #self.SubTabs == 0 then self:CreateSubTab({ Title = "Main" }) end
+            return self.Active:CreateSection(secOpts)
+        end
+        function tab:Select()
+            if #self.SubTabs == 0 then self:CreateSubTab({ Title = "Main" }) end
+            self.Active:Select()
+        end
+        return tab
+    end
+
+    local function search()
+        if not query:IsFocused() then return end
+        local term = string.lower(query.Text)
+        local matches = {}
+        for _, item in ipairs(win.Rows) do
+            if item.Row.Parent and string.find(item.Path, term, 1, true) then table.insert(matches, item) end
+        end
+        local h = math.min(176, math.max(1, #matches) * 40 + 12)
+        local box = pop(162, 55, 320, h, "search", bar)
+        local results = scroll(box, 10, 6, 301, h - 12, 5) list(results, 0)
+        if #matches == 0 then text(results, "No matching elements", 4, 0, 283, 40, "Muted", 11) end
+        for i, item in ipairs(matches) do
+            local b = hover(button(results, 0, 0, 290, 40, "Raised", 5), "Raised")
+            b.LayoutOrder = i
+            text(b, item.Label, 5, 0, 136, 40, "Text", 11)
+            text(b, item.Path, 145, 0, 138, 40, "Muted", 10, right)
+            on(b.Activated, function()
+                pcall(function() query:ReleaseFocus() end)
+                query.Text = ""
+                item.Page.Tab:Select()
+                if item.Page ~= item.Page.Tab.Active then item.Page:Select() end
+                task.defer(function()
+                    if disposed or not item.Row.Parent then return end
+                    local body = item.Page.Body
+                    local y = (item.Row.AbsolutePosition.Y - body.AbsolutePosition.Y) / scale.Scale + body.CanvasPosition.Y
+                    body.CanvasPosition = V(0, math.max(0, y - 44))
+                    paint(item.Row, "BackgroundColor3", "Accent")
+                    item.Row.BackgroundTransparency = .74
+                    animate(item.Row, { BackgroundTransparency = 1 }, .7)
+                end)
+            end)
+        end
+    end
+    on(query.Focused, search)
+    on(query:GetPropertyChangedSignal("Text"), search)
+
+    function win:Snapshot()
+        local data = { Version = 2, Flags = {}, Keys = {}, Theme = {} }
+        for flag, control in pairs(Blade.Flags) do
+            if controls[control] then
+                data.Flags[flag] = control:Get()
+                if control.Mode then data.Keys[flag] = { Key = control.Key and control.Key.Name or "", Mode = control.Mode } end
+            end
+        end
+        for k, v in pairs(self.Theme) do data.Theme[k] = v:ToHex() end
+        return data
+    end
+    function win:Apply(data, silent)
+        if type(data) ~= "table" or type(data.Flags) ~= "table" then return false, "Invalid config" end
+        releaseAll()
+        for flag, v in pairs(data.Flags) do
+            local c = Blade.Flags[flag]
+            if c and controls[c] then c:Set(v, silent) end
+        end
+        if type(data.Keys) == "table" then
+            for flag, b in pairs(data.Keys) do
+                local c = Blade.Flags[flag]
+                if c and c.Mode and type(b) == "table" then
+                    c.Key = codeOf(b.Key)
+                    c.Mode = b.Mode == "Hold" and "Hold" or "Toggle"
+                end
+            end
+        end
+        if type(data.Theme) == "table" then self:SetTheme(data.Theme) end
+        return true
+    end
+    function win:Export() return Http:JSONEncode(self:Snapshot()) end
+    function win:Import(json, silent)
+        local ok, data = pcall(Http.JSONDecode, Http, json)
+        if not ok then return false, "Invalid JSON" end
+        return self:Apply(data, silent)
+    end
+    function win:SavePreset(name)
+        if type(name) ~= "string" or not name:match("%S") then return false end
+        self.Presets = self.Presets or {}
+        self.Presets[name] = self:Snapshot()
+        presetTitle.Text = name
+        return true
+    end
+    function win:LoadPreset(name)
+        local data = self.Presets and self.Presets[name]
+        if not data then return false end
+        local ok = self:Apply(data)
+        if ok then presetTitle.Text = name end
+        return ok
+    end
+
+    local function presetMenu()
+        if popup and popup.kind == "presets" then close() return end
+        local box = pop(490, 55, 230, 296, "presets")
+        icon(box, "Folder", 20, 16, "Muted")
+        text(box, "Presets", 44, 0, 125, 44, "Text", 11, nil, med)
+        local add = hover(button(box, 186, 7, 32, 30, "Raised", 5), "Raised")
+        icon(add, "Plus", 10, 9, "Text")
+        rect(box, 12, 45, 206, 1, "Border")
+        local well = rect(box, 11, 56, 208, 31, "Panel", 6)
+        icon(well, "Search", 9, 9, "Muted")
+        local filter = text(well, "", 30, 0, 170, 31, "Text", 11, nil, nil, true)
+        filter.PlaceholderText = "Find or name a preset"
+        local sc = scroll(box, 10, 96, 210, 189, 4)
+        local function render()
+            for _, obj in ipairs(sc:GetChildren()) do if not obj:IsA("UIListLayout") then clean(obj) end end
+            list(sc, 7)
+            local names = {}
+            for name in pairs(self.Presets or {}) do
+                if string.find(name:lower(), filter.Text:lower(), 1, true) then table.insert(names, name) end
+            end
+            table.sort(names)
+            if #names == 0 then text(sc, "Use + to save current settings", 5, 0, 195, 35, "Muted", 11) end
+            for i, name in ipairs(names) do
+                local active = presetTitle.Text == name
+                local row = rect(sc, 0, 0, 198, 31, active and "Selected" or "Panel", 5) row.LayoutOrder = i
+                local load = button(row, 0, 0, 138, 31)
+                text(load, name, 9, 0, 125, 31, "Text", 11)
+                if active then rect(row, 0, 10, 2, 11, "Accent", 1) end
+                local edit = button(row, 140, 0, 29, 31) icon(edit, "Edit", 8, 9, "Muted")
+                local del = button(row, 169, 0, 29, 31) icon(del, "Delete", 8, 9, "Danger")
+                on(load.Activated, function() close() self:LoadPreset(name) self:Notify("Loaded " .. name) end)
+                on(edit.Activated, function()
+                    if row:FindFirstChild("Rename") then return end
+                    load.Visible = false
+                    local field = text(row, name, 7, 0, 130, 31, "Text", 11, nil, nil, true)
+                    field.Name = "Rename"
+                    on(field.FocusLost, function(enter)
+                        if not row.Parent then return end
+                        local newName = field.Text:match("^%s*(.-)%s*$")
+                        if enter and newName ~= "" and not (self.Presets or {})[newName] then
+                            self.Presets[newName] = self.Presets[name]
+                            self.Presets[name] = nil
+                            if presetTitle.Text == name then presetTitle.Text = newName end
+                        end
+                        render()
+                    end)
+                    field:CaptureFocus()
+                end)
+                on(del.Activated, function() self.Presets[name] = nil render() end)
+            end
+        end
+        on(filter:GetPropertyChangedSignal("Text"), render)
+        on(add.Activated, function()
+            local name = filter.Text:match("^%s*(.-)%s*$")
+            if name == "" then
+                local n = 1
+                repeat name = "New config " .. n n += 1 until not (self.Presets or {})[name]
+            end
+            self:SavePreset(name)
+            filter.Text = ""
+            render()
+            self:Notify("Saved " .. name)
+        end)
+        render()
+    end
+    on(configs.Activated, presetMenu)
+
+    function win:Destroy()
+        if disposed then return end
+        disposed = true drag = nil capture = nil
+        for _, conn in ipairs(connections) do conn:Disconnect() end
+        table.clear(connections) table.clear(bindings) table.clear(held)
+        for flag, control in pairs(Blade.Flags) do if controls[control] then Blade.Flags[flag] = nil end end
+        for i = #Blade.Windows, 1, -1 do if Blade.Windows[i] == self then table.remove(Blade.Windows, i) end end
+        if screen.Parent then screen:Destroy() end
+    end
+    on(screen.Destroying, function()
+        if disposed then return end disposed = true drag = nil capture = nil
+        for _, conn in ipairs(connections) do conn:Disconnect() end
+        for i = #Blade.Windows, 1, -1 do if Blade.Windows[i] == win then table.remove(Blade.Windows, i) end end
+    end)
+
+    win:Home()
+    return win
+end
+
+function Blade:GetWindow() return self.Windows[1] end
+function Blade:Unload()
+    for _, win in ipairs(table.clone(self.Windows)) do pcall(function() win:Destroy() end) end
+    table.clear(self.Windows) table.clear(self.Flags)
+end
+
+local function ensureDir()
+    if type(isfolder) == "function" and type(makefolder) == "function" then
+        if not isfolder("Blade") then pcall(makefolder, "Blade") end
+        if not isfolder("Blade/configs") then pcall(makefolder, "Blade/configs") end
+    end
+end
+local function sanitize(name) return (tostring(name or ""):gsub("[^%w%-%_ ]", "")) end
+
+function Blade.Configs:Save(name, window)
+    if type(writefile) ~= "function" then return false, "writefile unavailable" end
+    name = sanitize(name)
+    if name == "" then return false, "empty name" end
+    window = window or Blade.Windows[1]
+    if not window then return false, "no window" end
+    ensureDir()
+    return (pcall(writefile, CONFIG_DIR .. name .. ".json", window:Export()))
+end
+function Blade.Configs:Load(name, window)
+    if type(readfile) ~= "function" then return false, "readfile unavailable" end
+    local ok, content = pcall(readfile, CONFIG_DIR .. sanitize(name) .. ".json")
+    if not ok or not content then return false, "missing file" end
+    window = window or Blade.Windows[1]
+    if not window then return false, "no window" end
+    return window:Import(content)
+end
+function Blade.Configs:List()
+    if type(listfiles) ~= "function" then return {} end
+    local out = {}
+    local ok, files = pcall(listfiles, CONFIG_DIR)
+    if not ok or type(files) ~= "table" then return out end
+    for _, path in ipairs(files) do
+        local name = tostring(path):match("([^/\\]+)%.json$")
+        if name then table.insert(out, name) end
+    end
+    table.sort(out)
+    return out
+end
+function Blade.Configs:Delete(name)
+    if type(delfile) ~= "function" then return false end
+    return (pcall(delfile, CONFIG_DIR .. sanitize(name) .. ".json"))
+end
+
+local genv = (type(getgenv) == "function" and getgenv()) or _G
+if genv.Blade then pcall(function() genv.Blade:Unload() end) end
+genv.Blade = Blade
+return Blade
