@@ -1,15 +1,15 @@
 --[[
-    Blade UI 2.0 | executor edition
+    Sands Hub UI 2.1 | executor edition
     Single file Luau UI library. No dependencies.
 
-    local Blade = loadstring(game:HttpGet("RAW_URL"))()
-    local Window = Blade:CreateWindow({ Title = "Blade" })
+    local Sands = loadstring(game:HttpGet("RAW_URL"))()
+    local Window = Sands:CreateWindow({ Title = "SANDS" })
 
     Window:CreateTab / Tab:CreateSubTab / Tab:CreateSection
     Section:CreateToggle / CreateSlider / CreateRange / CreateDropdown
     Section:CreateColorPicker / CreateKeybind / CreateInput / CreateButton
 
-    Read values with Blade.Flags[flag]:Get() / :OnChanged(fn) / :Set(v)
+    Read values with Sands.Flags[flag]:Get() / :OnChanged(fn) / :Set(v)
 ]]
 
 local Players = game:GetService("Players")
@@ -28,8 +28,8 @@ local white, black = Color3.new(1, 1, 1), Color3.new()
 local center, right = Enum.TextXAlignment.Center, Enum.TextXAlignment.Right
 local FontWeight = Enum.FontWeight
 
-local Blade = { Version = "2.0.0", Flags = {}, Windows = {}, Configs = {} }
-Blade.Executor = (function()
+local Sands = { Version = "2.1.0", Flags = {}, Windows = {}, Configs = {} }
+Sands.Executor = (function()
     local ok, name = pcall(function()
         if type(identifyexecutor) == "function" then return identifyexecutor() end
         if type(getexecutorname) == "function" then return getexecutorname() end
@@ -37,7 +37,7 @@ Blade.Executor = (function()
     end)
     return (ok and type(name) == "string") and name or "Unknown"
 end)()
-Blade.Capabilities = {
+Sands.Capabilities = {
     Protect = type(protect_gui) == "function" or (type(syn) == "table" and type(syn.protect_gui) == "function"),
     CoreGui = CoreGui ~= nil,
     Files = type(writefile) == "function" and type(readfile) == "function",
@@ -49,7 +49,11 @@ local default = {
     Base = hex("191A1E"), Panel = hex("1E1F25"), Raised = hex("22232B"), Selected = hex("292B35"),
     Border = hex("2B2D36"), Track = hex("25262F"), Off = hex("383B49"), Danger = hex("F16A79"),
 }
-Blade.DefaultTheme = table.clone(default)
+Sands.DefaultTheme = table.clone(default)
+
+local SANDS_MARK = "rbxassetid://123012518893063"
+local SANDS_LOCKUP = "rbxassetid://94582915098700"
+local CONFIG_DIR = "SandsHub/configs/"
 
 local bolt = {
     { 8, 0, 4, 1 }, { 7, 1, 4, 1 }, { 6, 2, 4, 1 }, { 5, 3, 4, 1 },
@@ -73,7 +77,6 @@ local paths = {
     Edit = { { 1, 11, 2, 8, 9, 1, 11, 3, 4, 10, 1, 11 } },
     Delete = { { 1, 3, 11, 3 }, { 3, 4, 4, 11, 9, 11, 10, 4 }, { 4, 1, 8, 1 } },
 }
-local CONFIG_DIR = "Blade/configs/"
 
 local function new(class, parent, props)
     local obj = Instance.new(class)
@@ -94,7 +97,7 @@ end
 local function safe(fn, ...)
     if not fn then return end
     local ok, err = pcall(fn, ...)
-    if not ok then warn("[Blade] " .. tostring(err)) end
+    if not ok then warn("[Sands] " .. tostring(err)) end
 end
 local function asset(s)
     if not s or s == "" then return nil end
@@ -142,10 +145,10 @@ local function guiParent()
     return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
-function Blade:CreateWindow(opts)
+function Sands:CreateWindow(opts)
     local opt = opts or {}
     local player = Players.LocalPlayer
-    assert(player, "[Blade] must run on the client")
+    assert(player, "[Sands] must run on the client")
 
     local win = {
         Tabs = {}, Theme = table.clone(default), Visible = true, Rows = {}, Hotkeys = {},
@@ -168,14 +171,14 @@ function Blade:CreateWindow(opts)
     local med, bold = FontWeight.Medium, FontWeight.Bold
 
     local screen = new("ScreenGui", win.Parent, {
-        Name = opt.Name or "BladeUI", ResetOnSpawn = false, DisplayOrder = opt.DisplayOrder or 999,
+        Name = opt.Name or "SandsHub", ResetOnSpawn = false, DisplayOrder = opt.DisplayOrder or 999,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true,
     })
     pcall(function() screen.ScreenInsets = Enum.ScreenInsets.None end)
     protect(screen)
     if win.Parent ~= player:FindFirstChild("PlayerGui") then pcall(function() screen.Parent = win.Parent end) end
     win.Gui = screen
-    table.insert(Blade.Windows, win)
+    table.insert(Sands.Windows, win)
 
     local function on(signal, fn) table.insert(connections, signal:Connect(fn)) end
     local function animate(obj, props, seconds)
@@ -237,18 +240,17 @@ function Blade:CreateWindow(opts)
         local img = rect(parent, x, y, w, h, nil, nil, "ImageLabel")
         img.Image = asset(s) or ""
         img.ScaleType = Enum.ScaleType.Fit
+        img.BackgroundTransparency = 1
         paint(img, "ImageColor3", color or white)
         return img
     end
-    local function brand(parent, x, y, useWord)
-        if useWord then
-            local src = opt.Wordmark
-            if src then return image(parent, src, x, y, 92, 9, "Text") end
-            return text(parent, opt.Title or "Blade", x - 2, y - 3, 100, 16, "Text", 14, nil, bold)
+    local function brand(parent, x, y, size)
+        local src = opt.Logo or SANDS_MARK
+        local s = size or 24
+        if src and src ~= "" then
+            return image(parent, src, x, y, s, s, "Accent")
         end
-        local src = opt.Logo
-        if src then return image(parent, src, x, y, 24, 24, "Accent") end
-        local root = rect(parent, x, y, 24, 24)
+        local root = rect(parent, x, y, s, s)
         for _, v in ipairs(bolt) do rect(root, v[1], v[2], v[3], v[4], "Accent") end
         return root
     end
@@ -305,14 +307,32 @@ function Blade:CreateWindow(opts)
     new("UIGradient", wash, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(.46, 1), NumberSequenceKeypoint.new(1, 1) }) })
 
     local title = button(side, 0, 0, 152, 44)
-    brand(title, 10, 10, false)
-    if opt.Title then text(title, opt.Title, 40, 0, 108, 44, "Text", 15, nil, bold) else brand(title, 42, 18, true) end
+    brand(title, 12, 10, 24)
+    if opt.Title ~= false then text(title, opt.Title or "SANDS", 44, 0, 98, 44, "Text", 14, nil, bold) end
 
     local nav = scroll(side, 0, 45, 152, 333, 2) list(nav, 0)
-    local avatar = image(side, opt.Avatar or ("rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150"), 10, 391, 25, 25)
+    local thumb = opt.Avatar or ("rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150")
+    local avatar = image(side, thumb, 10, 391, 25, 25)
     avatar.BackgroundTransparency = 0 paint(avatar, "BackgroundColor3", "Raised") round(avatar, 20)
-    text(side, opt.Username or player.DisplayName, 45, 391, 102, 13, "Text", 11, nil, med)
-    text(side, opt.Caption or ("@" .. player.Name), 45, 404, 101, 12, "Muted", 10)
+    local nameText = text(side, opt.Username or player.DisplayName, 45, 391, 88, 13, "Text", 11, nil, med)
+    local handleText = text(side, opt.Caption or ("@" .. player.Name), 45, 404, 88, 12, "Muted", 10)
+
+    local anonymous = false
+    local hideBtn = button(side, 137, 389, 13, 13, "Panel", 3)
+    local hideGlyph = text(hideBtn, "×", 0, 0, 13, 13, "Muted", 12, center, med)
+    local function drawIdentity()
+        nameText.Text = anonymous and "" or (opt.Username or player.DisplayName)
+        handleText.Text = anonymous and "" or (opt.Caption or ("@" .. player.Name))
+        avatar.Image = anonymous and "" or asset(thumb)
+        paint(hideGlyph, "TextColor3", anonymous and "Accent" or "Muted", true)
+        paint(hideBtn, "BackgroundColor3", anonymous and "Selected" or "Panel", true)
+    end
+    on(hideBtn.Activated, function() anonymous = not anonymous drawIdentity() end)
+    on(hideBtn.MouseEnter, function() paint(hideGlyph, "TextColor3", "Text", true) end)
+    on(hideBtn.MouseLeave, function() paint(hideGlyph, "TextColor3", anonymous and "Accent" or "Muted", true) end)
+    function win:SetAnonymous(value) anonymous = value == true drawIdentity() end
+    function win:IsAnonymous() return anonymous end
+    drawIdentity()
 
     local bar = button(host, 162, 10, 558, 35) bar.ZIndex = 4
     local searchFrame = rect(bar, 0, 0, 254, 35, "Panel", 7)
@@ -324,9 +344,9 @@ function Blade:CreateWindow(opts)
     icon(configs, "Folder", 69, 11, "Text")
     local crumbs = button(host, 162, 54, 540, 26) crumbs.ZIndex = 2
     local home = rect(host, 152, 0, 578, 446) home.ZIndex = 2
-    brand(home, 277, 213, false)
-    text(home, opt.Welcome or "Welcome to Blade Client.", 0, 247, 578, 20, "Text", 13, center, med)
-    text(home, opt.Subtitle or "To get started, please familiarize yourself with our product.", 12, 266, 554, 17, "Muted", 11, center)
+    image(home, opt.Wordmark or SANDS_LOCKUP, 219, 132, 200, 200, "Accent")
+    text(home, opt.Welcome or "Welcome to Sands Hub.", 0, 338, 578, 20, "Text", 13, center, med)
+    text(home, opt.Subtitle or "To get started, please familiarize yourself with our product.", 12, 357, 554, 17, "Muted", 11, center)
     local curtain = rect(host, 153, 51, 575, 392, "Base", 12) curtain.ZIndex = 5 curtain.BackgroundTransparency = 1
 
     local function reveal()
@@ -434,7 +454,8 @@ function Blade:CreateWindow(opts)
     end
 
     if UIS.TouchEnabled or opt.ShowLauncher then
-        local launch = button(stage, 10, 56, 38, 38, "Panel", 12) launch.ZIndex = 6 brand(launch, 7, 7, false)
+        local launch = button(stage, 10, 56, 38, 38, "Panel", 12) launch.ZIndex = 6
+        brand(launch, 7, 7, 24)
         on(launch.Activated, function() win:Toggle() end)
     end
     local notices = rect(stage, 18, 0, 278, 0) notices.Position = UDim2.new(0, 18, 1, -20) notices.AnchorPoint = V(0, 1)
@@ -443,8 +464,8 @@ function Blade:CreateWindow(opts)
         if disposed then return end
         local wrap = rect(notices, 0, 0, 278, 40)
         local card = button(wrap, -292, 0, 278, 40, "Panel", 8)
-        brand(card, 8, 8, false)
-        text(card, tostring(message), 40, 0, 230, 38, "Text", 11)
+        brand(card, 8, 8, 20)
+        text(card, tostring(message), 36, 0, 234, 38, "Text", 11)
         local life = rect(card, 10, 38, 258, 2, "Soft", 1)
         animate(card, { Position = U(0, 0) }, .25)
         local time = math.max(tonumber(seconds) or 3, .25)
@@ -571,8 +592,8 @@ function Blade:CreateWindow(opts)
 
     local function register(flag, control, row)
         if flag then
-            assert(not Blade.Flags[flag], "[Blade] duplicate Flag: " .. flag)
-            Blade.Flags[flag] = control
+            assert(not Sands.Flags[flag], "[Sands] duplicate Flag: " .. flag)
+            Sands.Flags[flag] = control
             control.Flag = flag
         end
         controls[control] = true
@@ -655,7 +676,7 @@ function Blade:CreateWindow(opts)
 
     local function makeSection(page, titleText, column)
         local col = page.Columns[column or 1]
-        assert(col, "[Blade] Section side must be Left or Right")
+        assert(col, "[Sands] Section side must be Left or Right")
         local group = rect(col, 0, 0, 264, 0)
         group.AutomaticSize = Enum.AutomaticSize.Y group.LayoutOrder = #col:GetChildren()
         text(group, titleText, 0, 0, 264, 17, "Text", 11, nil, med)
@@ -713,7 +734,7 @@ function Blade:CreateWindow(opts)
             local o = opts or {}
             local label = o.Name or o.Title or "Dropdown"
             local items = table.clone(o.Items or {})
-            assert(#items > 0, "[Blade] Dropdown needs Items")
+            assert(#items > 0, "[Sands] Dropdown needs Items")
             local flag = o.Flag or autoFlag(label)
             local multi = o.Multi == true
             local function normalize(v)
@@ -748,7 +769,7 @@ function Blade:CreateWindow(opts)
             local o = opts or {}
             local label = o.Name or o.Title or "Slider"
             local lo, hi, step = o.Min or 0, o.Max or 100, o.Step or 1
-            assert(hi > lo and step > 0, "[Blade] slider needs Max > Min and Step > 0")
+            assert(hi > lo and step > 0, "[Sands] slider needs Max > Min and Step > 0")
             local decimals = o.Decimals or #(tostring(step):match("%.(%d+)") or "")
             local flag = o.Flag or autoFlag(label)
             local function snap(n)
@@ -1057,7 +1078,7 @@ function Blade:CreateWindow(opts)
 
     function win:Snapshot()
         local data = { Version = 2, Flags = {}, Keys = {}, Theme = {} }
-        for flag, control in pairs(Blade.Flags) do
+        for flag, control in pairs(Sands.Flags) do
             if controls[control] then
                 data.Flags[flag] = control:Get()
                 if control.Mode then data.Keys[flag] = { Key = control.Key and control.Key.Name or "", Mode = control.Mode } end
@@ -1070,12 +1091,12 @@ function Blade:CreateWindow(opts)
         if type(data) ~= "table" or type(data.Flags) ~= "table" then return false, "Invalid config" end
         releaseAll()
         for flag, v in pairs(data.Flags) do
-            local c = Blade.Flags[flag]
+            local c = Sands.Flags[flag]
             if c and controls[c] then c:Set(v, silent) end
         end
         if type(data.Keys) == "table" then
             for flag, b in pairs(data.Keys) do
-                local c = Blade.Flags[flag]
+                local c = Sands.Flags[flag]
                 if c and c.Mode and type(b) == "table" then
                     c.Key = codeOf(b.Key)
                     c.Mode = b.Mode == "Hold" and "Hold" or "Toggle"
@@ -1178,69 +1199,69 @@ function Blade:CreateWindow(opts)
         disposed = true drag = nil capture = nil
         for _, conn in ipairs(connections) do conn:Disconnect() end
         table.clear(connections) table.clear(bindings) table.clear(held)
-        for flag, control in pairs(Blade.Flags) do if controls[control] then Blade.Flags[flag] = nil end end
-        for i = #Blade.Windows, 1, -1 do if Blade.Windows[i] == self then table.remove(Blade.Windows, i) end end
+        for flag, control in pairs(Sands.Flags) do if controls[control] then Sands.Flags[flag] = nil end end
+        for i = #Sands.Windows, 1, -1 do if Sands.Windows[i] == self then table.remove(Sands.Windows, i) end end
         if screen.Parent then screen:Destroy() end
     end
     on(screen.Destroying, function()
         if disposed then return end disposed = true drag = nil capture = nil
         for _, conn in ipairs(connections) do conn:Disconnect() end
-        for i = #Blade.Windows, 1, -1 do if Blade.Windows[i] == win then table.remove(Blade.Windows, i) end end
+        for i = #Sands.Windows, 1, -1 do if Sands.Windows[i] == win then table.remove(Sands.Windows, i) end end
     end)
 
     win:Home()
     return win
 end
 
-function Blade:GetWindow() return self.Windows[1] end
-function Blade:Unload()
+function Sands:GetWindow() return self.Windows[1] end
+function Sands:Unload()
     for _, win in ipairs(table.clone(self.Windows)) do pcall(function() win:Destroy() end) end
     table.clear(self.Windows) table.clear(self.Flags)
 end
 
 local function ensureDir()
     if type(isfolder) == "function" and type(makefolder) == "function" then
-        if not isfolder("Blade") then pcall(makefolder, "Blade") end
-        if not isfolder("Blade/configs") then pcall(makefolder, "Blade/configs") end
+        if not isfolder("SandsHub") then pcall(makefolder, "SandsHub") end
+        if not isfolder("SandsHub/configs") then pcall(makefolder, "SandsHub/configs") end
     end
 end
 local function sanitize(name) return (tostring(name or ""):gsub("[^%w%-%_ ]", "")) end
 
-function Blade.Configs:Save(name, window)
+function Sands.Configs:Save(name, window)
     if type(writefile) ~= "function" then return false, "writefile unavailable" end
     name = sanitize(name)
     if name == "" then return false, "empty name" end
-    window = window or Blade.Windows[1]
+    window = window or Sands.Windows[1]
     if not window then return false, "no window" end
     ensureDir()
     return (pcall(writefile, CONFIG_DIR .. name .. ".json", window:Export()))
 end
-function Blade.Configs:Load(name, window)
+function Sands.Configs:Load(name, window)
     if type(readfile) ~= "function" then return false, "readfile unavailable" end
     local ok, content = pcall(readfile, CONFIG_DIR .. sanitize(name) .. ".json")
     if not ok or not content then return false, "missing file" end
-    window = window or Blade.Windows[1]
+    window = window or Sands.Windows[1]
     if not window then return false, "no window" end
     return window:Import(content)
 end
-function Blade.Configs:List()
+function Sands.Configs:List()
     if type(listfiles) ~= "function" then return {} end
     local out = {}
     local ok, files = pcall(listfiles, CONFIG_DIR)
     if not ok or type(files) ~= "table" then return out end
     for _, path in ipairs(files) do
-        local name = tostring(path):match("([^/\\]+)%.json$")
+        local name = tostring(path):match("([/\\]+)%.json$")
         if name then table.insert(out, name) end
     end
     table.sort(out)
     return out
 end
-function Blade.Configs:Delete(name)
+function Sands.Configs:Delete(name)
     if type(delfile) ~= "function" then return false end
     return (pcall(delfile, CONFIG_DIR .. sanitize(name) .. ".json"))
 end
 
 local genv = (type(getgenv) == "function" and getgenv()) or _G
-if genv.Blade then pcall(function() genv.Blade:Unload() end) end
-genv.Blade = Blade
-return Blade
+if genv.Sands then pcall(function() genv.Sands:Unload() end) end
+genv.Sands = Sands
+return Sands
